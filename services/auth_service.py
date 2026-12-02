@@ -1,16 +1,14 @@
 """Inicio y cierre de sesión contra la API."""
+from models import Usuario
 from services.api_client import api
 
 
-def iniciar_sesion(email: str, password: str) -> dict:
-    """POST /login. Devuelve el JSON de la API y deja el token en el cliente.
-
-    TODO: ajusta las claves según la respuesta real de tu API
-    (por ejemplo 'token' o 'access_token', y 'user').
-    """
+def iniciar_sesion(email: str, password: str) -> tuple[str, Usuario]:
+    """POST /login. Devuelve (token, usuario) y deja el token en el cliente."""
     datos = api.post("login", json={"email": email, "password": password})
-    api.token = datos.get("token") or datos.get("access_token")
-    return datos
+    token = datos["token"]
+    api.token = token
+    return token, Usuario.desde_dict(datos["user"])
 
 
 def cerrar_sesion() -> None:

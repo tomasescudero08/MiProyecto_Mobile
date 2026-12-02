@@ -3,8 +3,12 @@
 La URL base de la API vive SOLO aquí. Ninguna pantalla debe repetirla.
 """
 
-# TODO: cambia por la URL de tu API en producción (sin barra final).
-API_BASE_URL = "https://TU-DOMINIO.com/api/v1"
+# Para desarrollar en tu PC (la app de escritorio de Flet sí alcanza localhost):
+API_BASE_URL = "http://127.0.0.1:8000/api/v1"
+
+# TODO: antes de entregar, cambia por la URL de la API EN PRODUCCIÓN
+# (la actividad exige consumir la API desplegada, sin barra final):
+# API_BASE_URL = "https://TU-DOMINIO.com/api/v1"
 
 # Segundos máximos de espera por cada petición.
 TIMEOUT = 15
