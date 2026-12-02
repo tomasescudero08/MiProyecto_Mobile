@@ -1,0 +1,91 @@
+"""Cliente HTTP central: URL base, encabezados, token y manejo de errores."""
+import requests
+
+import config
+
+
+class ApiError(Exception):
+    """Error genérico de la API."""
+
+    def __init__(self, mensaje: str, status: int | None = None):
+        super().__init__(mensaje)
+        self.mensaje = mensaje
+        self.status = status
+
+
+class NoAutenticadoError(ApiError):
+    """401: token inválido o vencido -> llevar al inicio de sesión."""
+
+
+class SinPermisoError(ApiError):
+    """403: el rol no tiene permiso -> mostrar aviso."""
+
+
+class ValidacionError(ApiError):
+    """422: errores de validación por campo."""
+
+    def __init__(self, mensaje: str, errores: dict):
+        super().__init__(mensaje, 422)
+        self.errores = errores  # {"campo": ["mensaje", ...]}
+
+
+class SinConexionError(ApiError):
+    """Sin internet o servidor caído -> permitir reintentar."""
+
+
+class ApiClient:
+    def __init__(self):
+        self.token: str | None = None
+
+    def _headers(self) -> dict:
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
+
+    def _request(self, metodo: str, ruta: str, params=None, json=None):
+        url = f"{config.API_BASE_URL}/{ruta.lstrip('/')}"
+        try:
+            resp = requests.request(
+                metodo, url, headers=self._headers(),
+                params=params, json=json, timeout=config.TIMEOUT,
+            )
+        except (requests.ConnectionError, requests.Timeout):
+            raise SinConexionError("No hay conexión con el servidor. Intenta de nuevo.")
+
+        if resp.status_code == 204:
+            return None
+        try:
+            datos = resp.json()
+        except ValueError:
+            datos = {}
+
+        if resp.ok:
+            return datos
+
+        mensaje = datos.get("message", "Error del servidor") if isinstance(datos, dict) else "Error del servidor"
+        if resp.status_code == 401:
+            raise NoAutenticadoError("Tu sesión venció. Inicia sesión de nuevo.", 401)
+        if resp.status_code == 403:
+            raise SinPermisoError("No tienes permiso para esta acción.", 403)
+        if resp.status_code == 422:
+            raise ValidacionError(mensaje, datos.get("errors", {}))
+        if resp.status_code >= 500:
+            raise SinConexionError("El servidor no está disponible. Intenta de nuevo.")
+        raise ApiError(mensaje, resp.status_code)
+
+    def get(self, ruta, params=None):
+        return self._request("GET", ruta, params=params)
+
+    def post(self, ruta, json=None):
+        return self._request("POST", ruta, json=json)
+
+    def put(self, ruta, json=None):
+        return self._request("PUT", ruta, json=json)
+
+    def delete(self, ruta):
+        return self._request("DELETE", ruta)
+
+
+# Instancia única que usan todos los servicios.
+api = ApiClient()
