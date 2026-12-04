@@ -124,7 +124,7 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         caja_error.visible = False
         page.update()
         try:
-            habs, _ = await asyncio.to_thread(habitaciones_service.listar, per_page=100)
+            habs, _ = await asyncio.to_thread(habitaciones_service.listar, per_page=50)
             estado["habitaciones"] = habs
             items, meta = await asyncio.to_thread(reservas_service.listar, **_parametros(estado))
             estado["items"], estado["meta"] = items, meta

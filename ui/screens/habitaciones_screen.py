@@ -112,7 +112,7 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         page.update()
         try:
             # Las categorías se leen de la API: el Dropdown no tiene datos quemados.
-            categorias, _ = await asyncio.to_thread(categorias_service.listar, per_page=100)
+            categorias, _ = await asyncio.to_thread(categorias_service.listar, per_page=50)
             estado["categorias"] = categorias
             filtro_cat.options = [ft.DropdownOption(key="todas", text="Todas")] + [
                 ft.DropdownOption(key=str(c.id), text=c.name) for c in categorias]
