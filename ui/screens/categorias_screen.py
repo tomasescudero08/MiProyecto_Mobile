@@ -23,7 +23,7 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     texto_error = ft.Text(color=ft.Colors.RED_400)
     boton_reintentar = ft.TextButton("Reintentar")
     caja_error = ft.Row([texto_error, boton_reintentar], visible=False)
-    buscar = ft.TextField(label="Buscar por nombre", prefix_icon=ft.Icons.SEARCH, expand=True)
+    buscar = ft.TextField(label="Buscar", prefix_icon=ft.Icons.SEARCH, expand=True)
     texto_pagina = ft.Text()
     boton_ant = ft.IconButton(icon=ft.Icons.CHEVRON_LEFT, tooltip="Anterior")
     boton_sig = ft.IconButton(icon=ft.Icons.CHEVRON_RIGHT, tooltip="Siguiente")
