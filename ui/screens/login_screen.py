@@ -6,7 +6,7 @@ import flet as ft
 from services import auth_service, session
 from services.api_client import (ApiError, NoAutenticadoError,
                                  SinConexionError, ValidacionError)
-from ui.components import mostrar_mensaje, poner_error
+from ui.components import mostrar_mensaje, poner_error, tiene_error
 from validators import validar_email, validar_password
 
 
@@ -17,7 +17,7 @@ def construir_login(page: ft.Page, al_entrar) -> ft.Control:
     password = ft.TextField(label="Contraseña", prefix_icon=ft.Icons.LOCK,
                             password=True, can_reveal_password=True)
     cargando = ft.ProgressRing(width=20, height=20, visible=False)
-    boton = ft.Button("Iniciar sesión", icon=ft.Icons.LOGIN)
+    boton = ft.Button(content="Iniciar sesión", icon=ft.Icons.LOGIN)
 
     def _ocupado(ocupado: bool) -> None:
         boton.disabled = ocupado
@@ -27,7 +27,7 @@ def construir_login(page: ft.Page, al_entrar) -> ft.Control:
     async def entrar(e):
         poner_error(email, validar_email(email.value))
         poner_error(password, validar_password(password.value))
-        if email.error or password.error:
+        if tiene_error(email) or tiene_error(password):
             page.update()
             return
 

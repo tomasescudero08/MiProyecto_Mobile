@@ -10,6 +10,10 @@ class Usuario:
     role: str = "cliente"
     is_admin: bool = False
 
+    @property
+    def es_admin(self) -> bool:
+        return self.is_admin or self.role == "admin"
+
     @classmethod
     def desde_dict(cls, d: dict) -> "Usuario":
         return cls(
@@ -25,15 +29,17 @@ class Usuario:
 class Categoria:
     id: int
     name: str
-    description: str = ""
+    slug: str = ""
+    price: float | None = None   # precio por noche; puede ser null
 
     @classmethod
     def desde_dict(cls, d: dict) -> "Categoria":
-        # TODO: confirma con un GET /categories que el campo se llame "name"
+        precio = d.get("price")
         return cls(
             id=d["id"],
-            name=d.get("name") or d.get("title") or "",
-            description=d.get("description") or "",
+            name=d.get("name", ""),
+            slug=d.get("slug") or "",
+            price=float(precio) if precio is not None else None,
         )
 
 
@@ -76,7 +82,7 @@ class Reserva:
     check_in: str = ""        # YYYY-MM-DD
     check_out: str = ""
     total_price: float = 0.0
-    status: str = "pending"   # pending, ...
+    status: str = "pending"
     special_requests: str = ""
     departamento_origen: str = ""
     ciudad_origen: str = ""
