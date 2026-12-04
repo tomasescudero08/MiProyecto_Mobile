@@ -64,3 +64,45 @@ def validar_entero(valor: str | None, minimo: int | None = None,
     if not (valor or "").strip().isdigit():
         return "Debe ser un número entero."
     return None
+
+
+def validar_telefono(valor: str | None, obligatorio: bool = False) -> str | None:
+    valor = (valor or "").strip()
+    if not valor:
+        return "El teléfono es obligatorio." if obligatorio else None
+    if not re.fullmatch(r"\+?[0-9\s\-]{7,15}", valor):
+        return "Escribe un teléfono válido (7 a 15 dígitos)."
+    return None
+
+
+def validar_fechas(entrada: str | None, salida: str | None,
+                   permitir_pasado: bool = False) -> tuple[str | None, str | None]:
+    """Devuelve (error_entrada, error_salida). Las fechas vienen como YYYY-MM-DD."""
+    from datetime import date
+    if not entrada:
+        return "Selecciona la fecha de entrada.", None
+    if not salida:
+        return None, "Selecciona la fecha de salida."
+    f_in, f_out = date.fromisoformat(entrada), date.fromisoformat(salida)
+    if not permitir_pasado and f_in < date.today():
+        return "La entrada no puede ser en el pasado.", None
+    if f_out <= f_in:
+        return None, "La salida debe ser posterior a la entrada."
+    return None, None
+
+
+def validar_url(valor: str | None) -> str | None:
+    """URL opcional: vacía es válida."""
+    valor = (valor or "").strip()
+    if not valor:
+        return None
+    if not re.match(r"^https?://[^\s]+\.[^\s]+$", valor):
+        return "Escribe una URL válida (https://...)."
+    return None
+
+
+def generar_slug(texto: str) -> str:
+    """'Habitación Estándar' -> 'habitacion-estandar'."""
+    import unicodedata
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", texto.lower()).strip("-")

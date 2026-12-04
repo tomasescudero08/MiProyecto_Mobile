@@ -47,6 +47,9 @@ class Categoria:
 class Habitacion:
     id: int
     title: str
+    slug: str = ""
+    badge_tag: str = ""
+    short_description: str = ""
     category_id: int | None = None
     description: str = ""
     price_per_night: float = 0.0
@@ -60,6 +63,9 @@ class Habitacion:
         return cls(
             id=d["id"],
             title=d.get("title", ""),
+            slug=d.get("slug") or "",
+            badge_tag=d.get("badge_tag") or "",
+            short_description=d.get("short_description") or "",
             category_id=d.get("category_id"),
             description=d.get("description") or "",
             price_per_night=float(d.get("price_per_night") or 0),

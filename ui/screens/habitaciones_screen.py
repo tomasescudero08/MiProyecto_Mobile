@@ -10,7 +10,8 @@ from services.categorias_service import categorias_service
 from services.habitaciones_service import habitaciones_service
 from ui.components import (EXITO, ERROR, confirmar, manejar_error,
                            mostrar_mensaje, poner_error, tiene_error)
-from validators import validar_entero, validar_numero, validar_texto
+from validators import (generar_slug, validar_entero, validar_numero,
+                        validar_texto, validar_url)
 
 
 def _precio(valor: float) -> str:
@@ -25,7 +26,7 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     texto_error = ft.Text(color=ft.Colors.RED_400)
     boton_reintentar = ft.TextButton("Reintentar")
     caja_error = ft.Row([texto_error, boton_reintentar], visible=False)
-    buscar = ft.TextField(label="Buscar por título", prefix_icon=ft.Icons.SEARCH, expand=True)
+    buscar = ft.TextField(label="Buscar por título", prefix_icon=ft.Icons.SEARCH, width=260)
     filtro_cat = ft.Dropdown(
         label="Categoría", value="todas", width=200,
         options=[ft.DropdownOption(key="todas", text="Todas")],
@@ -152,6 +153,15 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                               value=f"{hab.price_per_night:.0f}" if hab else "")
         capacidad = ft.TextField(label="Capacidad (personas)", keyboard_type=ft.KeyboardType.NUMBER,
                                  value=str(hab.capacity) if hab else "")
+        resumen = ft.TextField(label="Descripción corta (opcional)",
+                               value=hab.short_description if hab else "")
+        etiqueta = ft.TextField(label="Etiqueta, ej. Más popular (opcional)",
+                                value=hab.badge_tag if hab else "")
+        calificacion = ft.TextField(label="Calificación 0 a 5 (opcional)",
+                                    keyboard_type=ft.KeyboardType.NUMBER,
+                                    value=f"{hab.rating:g}" if hab else "")
+        imagen = ft.TextField(label="URL de la imagen (opcional)",
+                              value=(hab.image_url or "") if hab else "")
         activa = ft.Switch(label="Habitación activa", value=hab.is_active if hab else True)
 
         async def guardar(e):
@@ -160,20 +170,36 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
             poner_error(descripcion, validar_texto(descripcion.value, 10, 500))
             poner_error(precio, validar_numero(precio.value, 1))
             poner_error(capacidad, validar_entero(capacidad.value, 1, 20))
-            campos = (titulo, categoria, descripcion, precio, capacidad)
+            poner_error(resumen, validar_texto(resumen.value, 3, 120, obligatorio=False))
+            poner_error(etiqueta, validar_texto(etiqueta.value, 3, 30, obligatorio=False))
+            vacia = not (calificacion.value or "").strip()
+            poner_error(calificacion, None if vacia else validar_numero(calificacion.value, 0, 5))
+            poner_error(imagen, validar_url(imagen.value))
+            campos = (titulo, categoria, descripcion, precio, capacidad,
+                      resumen, etiqueta, calificacion, imagen)
             if any(tiene_error(c) for c in campos):
                 page.update()
                 return
 
             async def confirmado():
+                nombre = titulo.value.strip()
+                # El slug se genera desde el título (se conserva si el título no cambió).
+                slug = hab.slug if hab and hab.slug and nombre == hab.title else generar_slug(nombre)
                 datos = {
-                    "title": titulo.value.strip(),
+                    "title": nombre,
+                    "slug": slug,
                     "category_id": int(categoria.value),
                     "description": descripcion.value.strip(),
                     "price_per_night": float(precio.value),
                     "capacity": int(capacidad.value),
                     "is_active": bool(activa.value),
+                    "short_description": (resumen.value or "").strip() or None,
+                    "badge_tag": (etiqueta.value or "").strip() or None,
+                    "rating": None if vacia else float(calificacion.value),
+                    "image_url": (imagen.value or "").strip() or None,
                 }
+                if not hab:   # al crear, los opcionales vacíos no se envían
+                    datos = {k: v for k, v in datos.items() if v is not None}
                 try:
                     if hab:
                         await asyncio.to_thread(habitaciones_service.actualizar, hab.id, datos)
@@ -182,10 +208,14 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                 except ValidacionError as ex:      # 422: errores por campo
                     destino = {"title": titulo, "category_id": categoria,
                                "description": descripcion, "price_per_night": precio,
-                               "capacity": capacidad}
+                               "capacity": capacidad, "short_description": resumen,
+                               "badge_tag": etiqueta, "rating": calificacion,
+                               "image_url": imagen}
                     for nombre, campo in destino.items():
                         poner_error(campo, " ".join(ex.errores.get(nombre, [])) or None)
-                    if not any(n in ex.errores for n in destino):
+                    if "slug" in ex.errores:
+                        poner_error(titulo, "Ya existe una habitación con un título parecido.")
+                    if not any(n in ex.errores for n in list(destino) + ["slug"]):
                         mostrar_mensaje(page, ex.mensaje, "error")
                     page.update()
                     return
@@ -203,8 +233,9 @@ def construir_habitaciones(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         page.show_dialog(ft.AlertDialog(
             modal=True,
             title=ft.Text("Editar habitación" if hab else "Nueva habitación"),
-            content=ft.Column([titulo, categoria, descripcion, precio, capacidad, activa],
-                              width=360, height=440, scroll=ft.ScrollMode.AUTO),
+            content=ft.Column([titulo, categoria, descripcion, resumen, precio, capacidad,
+                               etiqueta, calificacion, imagen, activa],
+                              width=380, height=520, scroll=ft.ScrollMode.AUTO),
             actions=[
                 ft.TextButton("Cancelar", on_click=lambda e: page.pop_dialog()),
                 ft.Button(content="Guardar", icon=ft.Icons.SAVE, on_click=guardar),
