@@ -5,6 +5,7 @@ from models import Usuario
 from ui.screens.categorias_screen import construir_categorias
 from ui.screens.dashboard_screen import construir_dashboard
 from ui.screens.habitaciones_screen import construir_habitaciones
+from ui.screens.reservas_screen import construir_reservas
 
 # (título, ícono, ícono seleccionado, constructor de la pantalla)
 # Cada constructor devuelve (control, cargar), donde `cargar` es una función async.
@@ -12,7 +13,8 @@ MENU = [
     ("Dashboard", ft.Icons.DASHBOARD_OUTLINED, ft.Icons.DASHBOARD, construir_dashboard),
     ("Categorías", ft.Icons.CATEGORY_OUTLINED, ft.Icons.CATEGORY, construir_categorias),
     ("Habitaciones", ft.Icons.BED_OUTLINED, ft.Icons.BED, construir_habitaciones),
-    # Siguientes pasos: Reservas, Historial, ...
+    ("Reservas", ft.Icons.EVENT_NOTE_OUTLINED, ft.Icons.EVENT_NOTE, construir_reservas),
+    # Siguientes pasos: regla de negocio, API pública, ...
 ]
 
 

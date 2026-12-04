@@ -73,3 +73,31 @@ async def manejar_error(page: ft.Page, ex: Exception, al_sesion_vencida) -> str:
     mensaje = ex.mensaje if isinstance(ex, ApiError) else "Ocurrió un error inesperado."
     mostrar_mensaje(page, mensaje, "error")
     return mensaje
+
+
+# Estados de reserva: clave de la API -> texto mostrado
+# TODO: ajusta a los estados reales de tu API
+ESTADOS_RESERVA = {
+    "pending": "Pendiente",
+    "confirmed": "Confirmada",
+    "cancelled": "Cancelada",
+}
+
+
+def elegir_fecha(page: ft.Page, al_elegir, inicial=None) -> None:
+    """Abre el DatePicker de Flet. `al_elegir(date)` recibe la fecha elegida."""
+    from datetime import date, datetime
+
+    def cambio(e):
+        valor = e.control.value
+        if valor:
+            al_elegir(valor.date() if isinstance(valor, datetime) else valor)
+
+    selector = ft.DatePicker(
+        first_date=datetime(2020, 1, 1),
+        last_date=datetime(2100, 12, 31),
+        on_change=cambio,
+    )
+    if inicial:
+        selector.value = datetime(inicial.year, inicial.month, inicial.day)
+    page.show_dialog(selector)
