@@ -54,3 +54,13 @@ def validar_numero(valor: str | None, minimo: float | None = None,
     if maximo is not None and numero > maximo:
         return f"El valor máximo es {maximo:g}."
     return None
+
+
+def validar_entero(valor: str | None, minimo: int | None = None,
+                   maximo: int | None = None) -> str | None:
+    error = validar_numero(valor, minimo, maximo)
+    if error:
+        return error
+    if not (valor or "").strip().isdigit():
+        return "Debe ser un número entero."
+    return None
