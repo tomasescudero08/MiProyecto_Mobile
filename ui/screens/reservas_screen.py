@@ -11,27 +11,28 @@ from services.reservas_service import reservas_service
 from ui.components import (ALERTA, COLOR_ESTADO_RESERVA, ESTADOS_RESERVA,
                            confirmar, elegir_fecha, manejar_error,
                            mostrar_mensaje, poner_error, tiene_error)
+from ui.components import dinero, estilo_tabla
 from validators import (validar_email, validar_fechas, validar_telefono,
                         validar_texto)
 
 
 def _dinero(valor: float) -> str:
-    return f"${valor:,.0f}"
+    return dinero(valor)
 
 
 def _parametros(estado: dict) -> dict:
-    """Filtros que se envían a la API.
-    TODO: ajusta los nombres a los parámetros reales de tu API (status, date_from, ...)."""
+    """Filtros que acepta GET /reservations (desde y hasta se aplican a la fecha de entrada)."""
     return {
         "page": estado["pagina"],
         "status": estado["estado"] if estado["estado"] != "todos" else None,
-        "date_from": estado["desde"].isoformat() if estado["desde"] else None,
-        "date_to": estado["hasta"].isoformat() if estado["hasta"] else None,
-        "search": estado["texto"] or None,
+        "desde": estado["desde"].isoformat() if estado["desde"] else None,
+        "hasta": estado["hasta"].isoformat() if estado["hasta"] else None,
+        "buscar": estado["texto"] or None,
     }
 
 
-def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
+def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
+                       habitacion_inicial=None):
     es_admin = usuario.es_admin
     estado = {"pagina": 1, "meta": {}, "items": [], "habitaciones": [],
               "col": 1, "asc": False, "estado": "todos", "desde": None, "hasta": None,
@@ -40,6 +41,7 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     cargando = ft.ProgressRing(width=20, height=20, visible=False)
     texto_error = ft.Text(color=ft.Colors.RED_400)
     boton_reintentar = ft.TextButton("Reintentar")
+    vacio = ft.Text(visible=False, italic=True)
     caja_error = ft.Row([texto_error, boton_reintentar], visible=False)
     buscar = ft.TextField(label="Buscar huésped o correo", prefix_icon=ft.Icons.SEARCH, width=260)
     filtro_estado = ft.Dropdown(
@@ -60,12 +62,13 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         ft.DataColumn(label=ft.Text("Entrada")),
         ft.DataColumn(label=ft.Text("Salida")),
         ft.DataColumn(label=ft.Text("Habitación")),
-        ft.DataColumn(label=ft.Text("Total"), numeric=True),
+        ft.DataColumn(label=ft.Text("Total (USD)"), numeric=True),
         ft.DataColumn(label=ft.Text("Estado")),
     ]
-    if es_admin:
-        columnas.append(ft.DataColumn(label=ft.Text("Acciones")))
+    columnas.append(ft.DataColumn(label=ft.Text("Acciones")))
     tabla = ft.DataTable(columns=columnas, rows=[], sort_column_index=1, sort_ascending=False)
+
+    estilo_tabla(tabla)
 
     # ---------- tabla ----------
     def _fila(r: Reserva) -> ft.DataRow:
@@ -87,6 +90,19 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                               icon_color=ft.Colors.RED_400,
                               on_click=lambda e, x=r: pedir_eliminar(x)),
             ], spacing=0)))
+        else:
+            # El cliente puede reprogramar o cancelar sus reservas vigentes.
+            vigente = r.status != "cancelled" and r.check_out[:10] >= date.today().isoformat()
+            botones = []
+            if vigente:
+                botones = [
+                    ft.IconButton(icon=ft.Icons.EVENT_REPEAT, tooltip="Reprogramar",
+                                  on_click=lambda e, x=r: abrir_reprogramar(x)),
+                    ft.IconButton(icon=ft.Icons.CANCEL, tooltip="Cancelar reserva",
+                                  icon_color=ft.Colors.RED_400,
+                                  on_click=lambda e, x=r: pedir_cancelar(x)),
+                ]
+            celdas.append(ft.DataCell(ft.Row(botones, spacing=0)))
         return ft.DataRow(cells=celdas)
 
     def refrescar_tabla() -> None:
@@ -102,6 +118,10 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         tabla.sort_column_index = estado["col"]
         tabla.sort_ascending = estado["asc"]
         tabla.rows = [_fila(r) for r in items]
+        vacio.value = ("No hay reservas con esos filtros." if es_admin or any(
+            [estado["texto"], estado["desde"], estado["hasta"], estado["estado"] != "todos"])
+            else "Aún no tienes reservas. Pulsa «Reservar» para crear la primera.")
+        vacio.visible = not tabla.rows
         meta = estado["meta"]
         actual, ultima = meta.get("current_page", 1), meta.get("last_page", 1)
         texto_pagina.value = f"Página {actual} de {ultima}"
@@ -149,16 +169,22 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         await filtrar()
 
     def elegir_desde(e):
-        async def listo():
-            await filtrar()
-        elegir_fecha(page, lambda d: (estado.update(desde=d), page.run_task(listo)),
-                     inicial=estado["desde"])
+        def listo(d):
+            if estado["hasta"] and d > estado["hasta"]:
+                mostrar_mensaje(page, "«Desde» no puede ser posterior a «Hasta».", "alerta")
+                return
+            estado["desde"] = d
+            page.run_task(filtrar)
+        elegir_fecha(page, listo, inicial=estado["desde"])
 
     def elegir_hasta(e):
-        async def listo():
-            await filtrar()
-        elegir_fecha(page, lambda d: (estado.update(hasta=d), page.run_task(listo)),
-                     inicial=estado["hasta"])
+        def listo(d):
+            if estado["desde"] and d < estado["desde"]:
+                mostrar_mensaje(page, "«Hasta» no puede ser anterior a «Desde».", "alerta")
+                return
+            estado["hasta"] = d
+            page.run_task(filtrar)
+        elegir_fecha(page, listo, inicial=estado["hasta"])
 
     async def pagina_anterior(e):
         estado["pagina"] -= 1
@@ -168,7 +194,14 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         estado["pagina"] += 1
         await cargar()
 
+    async def al_escribir(e):
+        valor = buscar.value
+        await asyncio.sleep(0.5)          # espera a que termine de escribir
+        if buscar.value == valor:
+            await filtrar()
+
     buscar.on_submit = filtrar
+    buscar.on_change = al_escribir
     filtro_estado.on_select = filtrar
     boton_desde.on_click = elegir_desde
     boton_hasta.on_click = elegir_hasta
@@ -178,14 +211,17 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     boton_sig.on_click = pagina_siguiente
 
     # ---------- crear / editar ----------
-    def abrir_formulario(res: Reserva | None = None) -> None:
+    def abrir_formulario(res: Reserva | None = None, hab_inicial=None) -> None:
         habitacion = ft.Dropdown(
             label="Habitación",
-            value=str(res.room_id) if res and res.room_id else None,
-            options=[ft.DropdownOption(key=str(h.id), text=h.title) for h in estado["habitaciones"]],
+            value=str(res.room_id) if res and res.room_id else (str(hab_inicial.id) if hab_inicial else None),
+            options=[ft.DropdownOption(key=str(h.id), text=h.title)
+                     for h in estado["habitaciones"] if h.is_active or es_admin],
         )
-        nombre = ft.TextField(label="Nombre del huésped", value=res.customer_name if res else "")
-        correo = ft.TextField(label="Correo", value=res.customer_email if res else "",
+        nombre = ft.TextField(label="Nombre del huésped",
+                              value=res.customer_name if res else (usuario.name if not es_admin else ""))
+        correo = ft.TextField(label="Correo",
+                              value=res.customer_email if res else (usuario.email if not es_admin else ""),
                               keyboard_type=ft.KeyboardType.EMAIL)
         telefono = ft.TextField(label="Teléfono (opcional)", value=res.customer_phone if res else "",
                                 keyboard_type=ft.KeyboardType.PHONE)
@@ -208,15 +244,15 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         total_texto = ft.Text(weight=ft.FontWeight.BOLD)
 
         def recalcular() -> float | None:
-            """Total = noches x precio por noche de la habitación elegida."""
+            """Estimación del total (la API lo calcula al guardar): noches x precio por noche."""
             hab = next((h for h in estado["habitaciones"] if str(h.id) == habitacion.value), None)
             if hab and entrada.value and salida.value:
                 noches = (date.fromisoformat(salida.value) - date.fromisoformat(entrada.value)).days
                 if noches > 0:
                     total = noches * hab.price_per_night
-                    total_texto.value = f"Total: {_dinero(total)} ({noches} noche{'s' if noches > 1 else ''})"
+                    total_texto.value = f"Total estimado: {_dinero(total)} ({noches} noche{'s' if noches > 1 else ''})"
                     return total
-            total_texto.value = "Total: —"
+            total_texto.value = "Total estimado: —"
             return None
 
         recalcular()
@@ -256,18 +292,20 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
 
             async def confirmado():
                 datos = {
-                    "total_price": recalcular(),
                     "room_id": int(habitacion.value),
                     "customer_name": nombre.value.strip(),
                     "customer_email": correo.value.strip(),
                     "customer_phone": (telefono.value or "").strip() or None,
                     "check_in": entrada.value,
                     "check_out": salida.value,
-                    "status": estado_dd.value,
                     "special_requests": (pedidos.value or "").strip() or None,
                     "departamento_origen": (departamento.value or "").strip() or None,
                     "ciudad_origen": (ciudad.value or "").strip() or None,
                 }
+                # El estado de una reserva nueva siempre es "pending" (lo fija la API).
+                # Al editar solo se envía si el admin lo cambió.
+                if res and estado_dd.value != res.status:
+                    datos["status"] = estado_dd.value
                 try:
                     if res:
                         await asyncio.to_thread(reservas_service.actualizar, res.id, datos)
@@ -277,13 +315,9 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                     destino = {"room_id": habitacion, "customer_name": nombre,
                                "customer_email": correo, "customer_phone": telefono,
                                "check_in": entrada, "check_out": salida,
-                               "special_requests": pedidos, "total_price": total_texto,
+                               "special_requests": pedidos, "status": estado_dd,
                                "departamento_origen": departamento, "ciudad_origen": ciudad}
                     for clave, campo in destino.items():
-                        if isinstance(campo, ft.Text):      # el total no es un campo editable
-                            if clave in ex.errores:
-                                mostrar_mensaje(page, " ".join(ex.errores[clave]), "error")
-                            continue
                         poner_error(campo, " ".join(ex.errores.get(clave, [])) or None)
                     if not any(k in ex.errores for k in destino):
                         mostrar_mensaje(page, ex.mensaje, "error")
@@ -302,14 +336,14 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
 
         page.show_dialog(ft.AlertDialog(
             modal=True,
-            title=ft.Text("Editar reserva" if res else "Nueva reserva"),
+            title=ft.Text("Editar reserva" if res else ("Nueva reserva" if es_admin else "Reservar habitación")),
             content=ft.Column([
                 habitacion, nombre, correo, telefono,
                 ft.Row([entrada, ft.IconButton(icon=ft.Icons.CALENDAR_MONTH, tooltip="Elegir entrada",
                                                on_click=abrir_selector(entrada))]),
                 ft.Row([salida, ft.IconButton(icon=ft.Icons.CALENDAR_MONTH, tooltip="Elegir salida",
                                               on_click=abrir_selector(salida))]),
-                total_texto, estado_dd, departamento, ciudad, pedidos,
+                total_texto, *([estado_dd] if res else []), departamento, ciudad, pedidos,
             ], width=380, height=560, scroll=ft.ScrollMode.AUTO),
             actions=[
                 ft.TextButton("Cancelar", on_click=lambda e: page.pop_dialog()),
@@ -331,15 +365,97 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         confirmar(page, "Eliminar reserva",
                   f"¿Eliminar la reserva de «{res.customer_name}»? No se puede deshacer.", eliminar)
 
+    # ---------- cancelar (cliente) ----------
+    def pedir_cancelar(res: Reserva) -> None:
+        async def cancelar():
+            try:
+                await asyncio.to_thread(reservas_service.actualizar, res.id,
+                                        {"status": "cancelled"})
+            except Exception as ex:
+                await manejar_error(page, ex, al_sesion_vencida)
+                return
+            mostrar_mensaje(page, "Reserva cancelada.", "exito")
+            await cargar()
+
+        confirmar(page, "Cancelar reserva",
+                  f"¿Cancelar tu reserva del {res.check_in[:10]} al {res.check_out[:10]}?",
+                  cancelar)
+
+    # ---------- reprogramar (cliente) ----------
+    def abrir_reprogramar(res: Reserva) -> None:
+        entrada = ft.TextField(label="Nueva entrada", value=res.check_in[:10],
+                               read_only=True, expand=True)
+        salida = ft.TextField(label="Nueva salida", value=res.check_out[:10],
+                              read_only=True, expand=True)
+
+        def selector(campo: ft.TextField):
+            def abrir(e):
+                def poner(d: date):
+                    campo.value = d.isoformat()
+                    poner_error(campo, None)
+                    page.update()
+                inicial = date.fromisoformat(campo.value) if campo.value else None
+                elegir_fecha(page, poner, inicial=inicial)
+            return abrir
+
+        async def guardar(e):
+            err_in, err_out = validar_fechas(entrada.value, salida.value)
+            poner_error(entrada, err_in)
+            poner_error(salida, err_out)
+            if tiene_error(entrada) or tiene_error(salida):
+                page.update()
+                return
+
+            async def confirmado():
+                datos = {"check_in": entrada.value, "check_out": salida.value}
+                try:
+                    await asyncio.to_thread(reservas_service.actualizar, res.id, datos)
+                except ValidacionError as ex:
+                    poner_error(entrada, " ".join(ex.errores.get("check_in", [])) or None)
+                    poner_error(salida, " ".join(ex.errores.get("check_out", [])) or None)
+                    if not any(k in ex.errores for k in ("check_in", "check_out")):
+                        mostrar_mensaje(page, ex.mensaje, "error")
+                    page.update()
+                    return
+                except Exception as ex:
+                    await manejar_error(page, ex, al_sesion_vencida)
+                    return
+                page.pop_dialog()
+                mostrar_mensaje(page, "Reserva reprogramada. El total se recalculó.", "exito")
+                await cargar()
+
+            confirmar(page, "Reprogramar", "¿Cambiar las fechas de tu reserva?", confirmado)
+
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Reprogramar reserva"),
+            content=ft.Column([
+                ft.Text(f"Habitación: {res.room.title if res.room else '—'}"),
+                ft.Row([entrada, ft.IconButton(icon=ft.Icons.CALENDAR_MONTH,
+                                               tooltip="Elegir entrada",
+                                               on_click=selector(entrada))]),
+                ft.Row([salida, ft.IconButton(icon=ft.Icons.CALENDAR_MONTH,
+                                              tooltip="Elegir salida",
+                                              on_click=selector(salida))]),
+                ft.Text("El total se recalculará con las nuevas fechas.", italic=True),
+            ], tight=True, width=380),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: page.pop_dialog()),
+                ft.Button(content="Guardar", icon=ft.Icons.SAVE, on_click=guardar),
+            ],
+        ))
+
     # ---------- diseño ----------
     filtros = [buscar, filtro_estado, boton_desde, boton_hasta, boton_limpiar, cargando]
-    if es_admin:
-        filtros.append(ft.Button(content="Nueva", icon=ft.Icons.ADD,
-                                 on_click=lambda e: abrir_formulario()))
+    filtros.append(ft.Button(content="Nueva" if es_admin else "Reservar",
+                             icon=ft.Icons.ADD if es_admin else ft.Icons.EVENT_AVAILABLE,
+                             on_click=lambda e: abrir_formulario()))
     control = ft.Column(
         [
+            ft.Container(height=8),   # evita que se corte la etiqueta de los campos
             ft.Row(filtros, wrap=True),
             caja_error,
+            vacio,
             ft.Row([tabla], scroll=ft.ScrollMode.AUTO),
             ft.Row([boton_ant, texto_pagina, boton_sig], alignment=ft.MainAxisAlignment.CENTER),
         ],
@@ -347,4 +463,9 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida):
         expand=True,
         spacing=12,
     )
-    return control, cargar
+    async def cargar_inicial(e=None):
+        await cargar()
+        if habitacion_inicial:      # llegó desde «Reservar» en una habitación
+            abrir_formulario(None, habitacion_inicial)
+
+    return control, cargar_inicial

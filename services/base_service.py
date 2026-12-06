@@ -27,3 +27,14 @@ class BaseService:
 
     def eliminar(self, id_):
         return api.delete(f"{self.ruta}/{id_}")
+
+    def todas(self, max_paginas: int = 10, **filtros):
+        """Recorre todas las páginas (50 por página, el máximo de la API). Devuelve una lista."""
+        items, pagina = [], 1
+        while pagina <= max_paginas:
+            lote, meta = self.listar(page=pagina, per_page=50, **filtros)
+            items.extend(lote)
+            if pagina >= meta.get("last_page", 1):
+                break
+            pagina += 1
+        return items

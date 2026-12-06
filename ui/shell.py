@@ -2,6 +2,8 @@
 import flet as ft
 
 from models import Usuario
+from ui.components import logo
+from ui.theme import GRIS_CALIDO, ORO, ORO_OSCURO
 from ui.screens.categorias_screen import construir_categorias
 from ui.screens.dashboard_screen import construir_dashboard
 from ui.screens.habitaciones_screen import construir_habitaciones
@@ -20,16 +22,28 @@ MENU = [
 
 async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
                      al_sesion_vencida, al_cambiar_tema) -> None:
-    titulo = ft.Text(weight=ft.FontWeight.BOLD)
+    # El cliente solo ve sus propias reservas (lo filtra la API), por eso el nombre cambia.
+    menu = [("Mis reservas" if nombre == "Reservas" and not usuario.es_admin else nombre,
+             icono, icono_sel, constructor)
+            for nombre, icono, icono_sel, constructor in MENU]
+    titulo = ft.Text(weight=ft.FontWeight.BOLD, color=ORO, size=16)
     cuerpo = ft.Container(expand=True, padding=16)
 
-    async def navegar(indice: int) -> None:
-        nombre, _, _, constructor = MENU[indice]
+    async def navegar(indice: int, **extra) -> None:
+        nombre, _, _, constructor = menu[indice]
         titulo.value = nombre
-        control, cargar = constructor(page, usuario, al_sesion_vencida)
+        if constructor is construir_habitaciones:
+            extra["al_reservar"] = reservar_habitacion
+        control, cargar = constructor(page, usuario, al_sesion_vencida, **extra)
         cuerpo.content = control
         page.update()
         await cargar()
+
+    async def reservar_habitacion(habitacion) -> None:
+        """Desde una habitación: abre Reservas con el formulario listo."""
+        indice = next(i for i, (_, _, _, c) in enumerate(menu) if c is construir_reservas)
+        page.drawer.selected_index = indice
+        await navegar(indice, habitacion_inicial=habitacion)
 
     async def al_cambiar_destino(e):
         await page.close_drawer()
@@ -40,23 +54,32 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
 
     page.drawer = ft.NavigationDrawer(
         selected_index=0,
+        indicator_color=ORO_OSCURO,
         on_change=al_cambiar_destino,
         controls=[
             ft.Container(
-                padding=16,
+                padding=20,
                 content=ft.Column([
-                    ft.Text(usuario.name, size=18, weight=ft.FontWeight.BOLD),
-                    ft.Text(f"Rol: {usuario.role}"),
-                ]),
+                    logo(30),
+                    ft.Text("HOSPEDAJE DE LUJO",
+                            style=ft.TextStyle(size=10, color=GRIS_CALIDO, letter_spacing=3)),
+                    ft.Container(height=10),
+                    ft.Row([ft.Icon(ft.Icons.ACCOUNT_CIRCLE, color=ORO),
+                            ft.Column([
+                                ft.Text(usuario.name, weight=ft.FontWeight.BOLD),
+                                ft.Text(usuario.role.capitalize(), size=12, color=ORO),
+                            ], spacing=0)], spacing=10),
+                ], spacing=4),
             ),
-            ft.Divider(),
+            ft.Divider(color=ORO_OSCURO),
             *[ft.NavigationDrawerDestination(label=nombre, icon=icono, selected_icon=icono_sel)
-              for nombre, icono, icono_sel, _ in MENU],
+              for nombre, icono, icono_sel, _ in menu],
         ],
     )
     page.appbar = ft.AppBar(
         leading=ft.IconButton(icon=ft.Icons.MENU, tooltip="Menú", on_click=abrir_menu),
-        title=titulo,
+        title=ft.Row([logo(22), ft.Container(width=1, height=18, bgcolor=ORO_OSCURO), titulo],
+                     spacing=12),
         actions=[
             ft.IconButton(icon=ft.Icons.BRIGHTNESS_6, tooltip="Cambiar tema",
                           on_click=al_cambiar_tema),
@@ -65,5 +88,7 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
         ],
     )
     page.controls.clear()
-    page.add(ft.SafeArea(content=cuerpo, expand=True))
+    page.add(ft.SafeArea(
+        content=ft.Column([ft.Divider(height=1, color=ORO_OSCURO), cuerpo], spacing=0, expand=True),
+        expand=True))
     await navegar(0)

@@ -17,3 +17,21 @@ def cerrar_sesion() -> None:
         api.post("logout")
     finally:
         api.token = None
+
+
+def registrar(nombre: str, email: str, password: str, confirmacion: str):
+    """POST /register. Si la API devuelve token y usuario (como el login), inicia sesión
+    directamente y devuelve (token, usuario); si no, devuelve None.
+
+    TODO: confirma la ruta y los campos con tu routes/api.php y tu controlador.
+    """
+    datos = api.post("register", json={
+        "name": nombre,
+        "email": email,
+        "password": password,
+        "password_confirmation": confirmacion,
+    })
+    if isinstance(datos, dict) and datos.get("token") and datos.get("user"):
+        api.token = datos["token"]
+        return datos["token"], Usuario.desde_dict(datos["user"])
+    return None

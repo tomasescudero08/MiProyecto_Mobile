@@ -9,12 +9,15 @@ from services.api_client import ApiError, NoAutenticadoError, api
 from services.categorias_service import categorias_service
 from ui.components import mostrar_mensaje
 from ui.screens.login_screen import construir_login
+from ui.screens.register_screen import construir_registro
 from ui.shell import montar_app
+from ui.theme import tema_claro, tema_oscuro
 
 
 async def main(page: ft.Page):
     page.title = "HotelPro"
-    page.theme = ft.Theme(color_scheme_seed=ft.Colors.AMBER_700)
+    page.theme = tema_claro()
+    page.dark_theme = tema_oscuro()
     page.theme_mode = ft.ThemeMode.DARK
 
     def cambiar_tema(e=None) -> None:
@@ -27,7 +30,12 @@ async def main(page: ft.Page):
         page.appbar = None
         page.drawer = None
         page.controls.clear()
-        page.add(ft.SafeArea(content=construir_login(page, ir_app), expand=True))
+        page.add(ft.SafeArea(content=construir_login(page, ir_app, ir_registro), expand=True))
+        page.update()
+
+    async def ir_registro() -> None:
+        page.controls.clear()
+        page.add(ft.SafeArea(content=construir_registro(page, ir_app, ir_login), expand=True))
         page.update()
 
     async def sesion_vencida() -> None:

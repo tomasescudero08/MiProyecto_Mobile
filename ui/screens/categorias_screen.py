@@ -8,11 +8,12 @@ from services.api_client import ValidacionError
 from services.categorias_service import categorias_service
 from ui.components import (confirmar, manejar_error, mostrar_mensaje,
                            poner_error, tiene_error)
+from ui.components import a_api, a_usd, dinero, estilo_tabla
 from validators import validar_numero, validar_texto
 
 
 def _precio(valor: float | None) -> str:
-    return f"${valor:,.0f}" if valor is not None else "—"
+    return dinero(valor) if valor is not None else "—"
 
 
 def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
@@ -23,7 +24,7 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     texto_error = ft.Text(color=ft.Colors.RED_400)
     boton_reintentar = ft.TextButton("Reintentar")
     caja_error = ft.Row([texto_error, boton_reintentar], visible=False)
-    buscar = ft.TextField(label="Buscar", prefix_icon=ft.Icons.SEARCH, expand=True)
+    buscar = ft.TextField(label="Buscar por nombre", prefix_icon=ft.Icons.SEARCH, expand=True)
     texto_pagina = ft.Text()
     boton_ant = ft.IconButton(icon=ft.Icons.CHEVRON_LEFT, tooltip="Anterior")
     boton_sig = ft.IconButton(icon=ft.Icons.CHEVRON_RIGHT, tooltip="Siguiente")
@@ -35,6 +36,8 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     if es_admin:
         columnas.append(ft.DataColumn(label=ft.Text("Acciones")))
     tabla = ft.DataTable(columns=columnas, rows=[], sort_column_index=0, sort_ascending=True)
+
+    estilo_tabla(tabla)
 
     # ---------- tabla ----------
     def _fila(cat: Categoria) -> ft.DataRow:
@@ -107,8 +110,8 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
     def abrir_formulario(cat: Categoria | None = None) -> None:
         nombre = ft.TextField(label="Nombre", value=cat.name if cat else "", autofocus=True)
         precio = ft.TextField(
-            label="Precio por noche (opcional)",
-            value=f"{cat.price:.0f}" if cat and cat.price is not None else "",
+            label="Precio por noche en USD (opcional)",
+            value=f"{round(a_usd(cat.price), 2):g}" if cat and cat.price is not None else "",
             keyboard_type=ft.KeyboardType.NUMBER,
         )
 
@@ -122,15 +125,20 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
 
             async def confirmado():
                 datos = {"name": nombre.value.strip()}
-                datos["price"] = None if vacio else float(precio.value)
+                datos["price"] = None if vacio else a_api(float(precio.value))
                 try:
                     if cat:
                         await asyncio.to_thread(categorias_service.actualizar, cat.id, datos)
                     else:
                         await asyncio.to_thread(categorias_service.crear, datos)
                 except ValidacionError as ex:      # 422: errores por campo
-                    poner_error(nombre, " ".join(ex.errores.get("name", [])) or None)
+                    errores_nombre = list(ex.errores.get("name", []))
+                    if "slug" in ex.errores:   # la API genera el slug desde el nombre
+                        errores_nombre.append("Ya existe una categoría con ese nombre.")
+                    poner_error(nombre, " ".join(errores_nombre) or None)
                     poner_error(precio, " ".join(ex.errores.get("price", [])) or None)
+                    if not any(k in ex.errores for k in ("name", "slug", "price")):
+                        mostrar_mensaje(page, ex.mensaje, "error")
                     page.update()
                     return
                 except Exception as ex:
@@ -175,6 +183,7 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                                     on_click=lambda e: abrir_formulario()))
     control = ft.Column(
         [
+            ft.Container(height=8),   # evita que se corte la etiqueta de los campos
             ft.Row(encabezado),
             caja_error,
             ft.Row([tabla], scroll=ft.ScrollMode.AUTO),

@@ -106,3 +106,11 @@ def generar_slug(texto: str) -> str:
     import unicodedata
     texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", texto.lower()).strip("-")
+
+
+def validar_confirmacion(password: str | None, confirmacion: str | None) -> str | None:
+    if not confirmacion:
+        return "Confirma la contraseña."
+    if password != confirmacion:
+        return "Las contraseñas no coinciden."
+    return None

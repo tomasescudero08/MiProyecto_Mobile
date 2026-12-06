@@ -1,6 +1,8 @@
 """Piezas reutilizables de la interfaz, paleta de colores y manejo de errores."""
 import flet as ft
 
+import config
+
 from services.api_client import (ApiError, NoAutenticadoError,
                                  SinConexionError, SinPermisoError)
 
@@ -101,3 +103,108 @@ def elegir_fecha(page: ft.Page, al_elegir, inicial=None) -> None:
     if inicial:
         selector.value = datetime(inicial.year, inicial.month, inicial.day)
     page.show_dialog(selector)
+
+
+# ---------- dinero ----------
+# La API guarda los montos en pesos (COP); la app los muestra en dólares (USD).
+MONEDA = "USD"
+
+
+def a_usd(valor_api: float) -> float:
+    """Monto de la API (COP) -> dólares."""
+    return valor_api / config.TASA_COP_USD
+
+
+def a_api(valor_usd: float) -> int:
+    """Dólares escritos en un formulario -> monto que se guarda en la API (COP)."""
+    return round(valor_usd * config.TASA_COP_USD)
+
+
+def dinero(valor_api: float) -> str:
+    """180000 (COP en la API) -> 'US$45.00'."""
+    return f"US${a_usd(valor_api):,.2f}"
+
+
+def dinero_corto(valor_api: float) -> str:
+    """Para ejes de gráficos: 'US$1.5M', 'US$300k', 'US$45'."""
+    valor = a_usd(valor_api)
+    if valor >= 1_000_000:
+        return f"US${valor / 1_000_000:.1f}M"
+    if valor >= 1_000:
+        return f"US${valor / 1_000:.0f}k"
+    return f"US${valor:.0f}"
+
+
+# ---------- identidad visual ----------
+from ui.theme import BLANCO, CARBON, GRAFITO, GRIS_CALIDO, ORO, ORO_OSCURO  # noqa: E402
+
+FUENTE_TITULOS = "Georgia"   # serif elegante; si no existe en el dispositivo usa la de sistema
+
+
+def logo(tamano: int = 28) -> ft.Control:
+    """Logo HOTEL + PRO (PRO en dorado y cursiva). El color de HOTEL sigue el tema."""
+    return ft.Row(
+        [
+            ft.Text("HOTEL", size=tamano, font_family=FUENTE_TITULOS),
+            ft.Text("PRO", size=tamano, font_family=FUENTE_TITULOS, italic=True, color=ORO),
+        ],
+        spacing=0, tight=True,
+    )
+
+
+def titulo_seccion(texto: str) -> ft.Control:
+    """Título con una línea dorada debajo."""
+    return ft.Column(
+        [
+            ft.Text(texto, size=20, weight=ft.FontWeight.BOLD, font_family=FUENTE_TITULOS),
+            ft.Container(width=48, height=2, bgcolor=ORO),
+        ],
+        spacing=4, tight=True,
+    )
+
+
+def estilo_tabla(tabla: ft.DataTable) -> None:
+    """Encabezados dorados y divisiones finas."""
+    tabla.heading_text_style = ft.TextStyle(color=ORO, weight=ft.FontWeight.BOLD)
+    tabla.divider_thickness = 0.5
+
+
+def pantalla_auth(page: ft.Page, subtitulo: str, controles: list) -> ft.Control:
+    """Tarjeta centrada con logo, para login y registro."""
+    oscuro = page.theme_mode == ft.ThemeMode.DARK
+    tarjeta = ft.Container(
+        width=400,
+        bgcolor=GRAFITO if oscuro else BLANCO,
+        border_radius=14,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        content=ft.Column(
+            [
+                ft.Container(height=4, bgcolor=ORO),
+                ft.Container(
+                    padding=28,
+                    content=ft.Column(
+                        [
+                            logo(44),
+                            ft.Text("HOSPEDAJE DE LUJO",
+                                    style=ft.TextStyle(size=11, color=GRIS_CALIDO, letter_spacing=3)),
+                            ft.Container(width=60, height=1, bgcolor=ORO_OSCURO),
+                            ft.Text(subtitulo, size=16),
+                            ft.Container(height=4),
+                            *controles,
+                        ],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=12,
+                    ),
+                ),
+            ],
+            spacing=0,
+        ),
+    )
+    return ft.Column(
+        [tarjeta, ft.Text("© HotelPro", size=11, color=GRIS_CALIDO)],
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        scroll=ft.ScrollMode.AUTO,
+        expand=True,
+        spacing=16,
+    )

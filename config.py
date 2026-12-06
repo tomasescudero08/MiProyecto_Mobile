@@ -18,3 +18,5 @@ PER_PAGE = 10
 
 # Clave con la que se guarda el token en el dispositivo.
 TOKEN_KEY = "hotelpro_token"
+
+TASA_COP_USD = 4000

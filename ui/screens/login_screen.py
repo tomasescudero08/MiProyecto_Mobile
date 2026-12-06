@@ -6,12 +6,13 @@ import flet as ft
 from services import auth_service, session
 from services.api_client import (ApiError, NoAutenticadoError,
                                  SinConexionError, ValidacionError)
-from ui.components import mostrar_mensaje, poner_error, tiene_error
+from ui.components import (mostrar_mensaje, pantalla_auth, poner_error,
+                           tiene_error)
 from validators import validar_email, validar_password
 
 
-def construir_login(page: ft.Page, al_entrar) -> ft.Control:
-    """`al_entrar(usuario)` es una función async que navega al dashboard."""
+def construir_login(page: ft.Page, al_entrar, al_registrarse) -> ft.Control:
+    """`al_entrar(usuario)` y `al_registrarse()` son funciones async de navegación."""
     email = ft.TextField(label="Correo", prefix_icon=ft.Icons.EMAIL,
                          keyboard_type=ft.KeyboardType.EMAIL, autofocus=True)
     password = ft.TextField(label="Contraseña", prefix_icon=ft.Icons.LOCK,
@@ -55,18 +56,10 @@ def construir_login(page: ft.Page, al_entrar) -> ft.Control:
     boton.on_click = entrar
     password.on_submit = entrar
 
-    return ft.Column(
-        [
-            ft.Icon(ft.Icons.HOTEL, size=64),
-            ft.Text("HotelPro", size=32, weight=ft.FontWeight.BOLD),
-            ft.Text("Inicia sesión para continuar"),
-            ft.Container(height=10),
-            email,
-            password,
-            ft.Row([boton, cargando], alignment=ft.MainAxisAlignment.CENTER),
-        ],
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        alignment=ft.MainAxisAlignment.CENTER,
-        expand=True,
-        spacing=12,
-    )
+    return pantalla_auth(page, "Inicia sesión para continuar", [
+        email,
+        password,
+        ft.Row([boton, cargando], alignment=ft.MainAxisAlignment.CENTER),
+        ft.TextButton("¿No tienes cuenta? Regístrate",
+                      on_click=lambda e: page.run_task(al_registrarse)),
+    ])
