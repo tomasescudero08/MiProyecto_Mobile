@@ -4,7 +4,7 @@ La URL base de la API vive SOLO aquí. Ninguna pantalla debe repetirla.
 """
 
 # Para desarrollar en tu PC (la app de escritorio de Flet sí alcanza localhost):
-API_BASE_URL = "http://127.0.0.1:8000/api/v1"
+API_BASE_URL = "https://miproyecto.website/api/v1"
 
 # TODO: antes de entregar, cambia por la URL de la API EN PRODUCCIÓN
 # (la actividad exige consumir la API desplegada, sin barra final):
@@ -20,3 +20,6 @@ PER_PAGE = 10
 TOKEN_KEY = "hotelpro_token"
 
 TASA_COP_USD = 4000
+
+APP_NOMBRE = "HotelPro"
+APP_VERSION = "1.0.0"

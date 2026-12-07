@@ -4,6 +4,7 @@ import flet as ft
 from models import Usuario
 from ui.components import logo
 from ui.theme import GRIS_CALIDO, ORO, ORO_OSCURO
+from ui.screens.ajustes_screen import construir_ajustes
 from ui.screens.categorias_screen import construir_categorias
 from ui.screens.dashboard_screen import construir_dashboard
 from ui.screens.habitaciones_screen import construir_habitaciones
@@ -16,6 +17,7 @@ MENU = [
     ("Categorías", ft.Icons.CATEGORY_OUTLINED, ft.Icons.CATEGORY, construir_categorias),
     ("Habitaciones", ft.Icons.BED_OUTLINED, ft.Icons.BED, construir_habitaciones),
     ("Reservas", ft.Icons.EVENT_NOTE_OUTLINED, ft.Icons.EVENT_NOTE, construir_reservas),
+    ("Ajustes", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS, construir_ajustes),
     # Siguientes pasos: regla de negocio, API pública, ...
 ]
 
@@ -34,6 +36,9 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
         titulo.value = nombre
         if constructor is construir_habitaciones:
             extra["al_reservar"] = reservar_habitacion
+        elif constructor is construir_ajustes:
+            extra["al_cerrar_sesion"] = al_cerrar_sesion
+            extra["al_cambiar_tema"] = al_cambiar_tema
         control, cargar = constructor(page, usuario, al_sesion_vencida, **extra)
         cuerpo.content = control
         page.update()
