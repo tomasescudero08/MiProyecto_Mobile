@@ -29,7 +29,9 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
     # El cliente solo ve sus propias reservas (lo filtra la API), por eso el nombre cambia.
     menu = [("Mis reservas" if nombre == "Reservas" and not usuario.es_admin else nombre,
              icono, icono_sel, constructor)
-            for nombre, icono, icono_sel, constructor in MENU]
+            for nombre, icono, icono_sel, constructor in MENU
+            # El historial de cruces es solo para administradores.
+            if usuario.es_admin or constructor is not construir_conflictos]
     titulo = ft.Text(weight=ft.FontWeight.BOLD, color=ORO, size=16)
     cuerpo = ft.Container(expand=True, padding=16)
 
