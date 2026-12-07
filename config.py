@@ -4,7 +4,7 @@ La URL base de la API vive SOLO aquí. Ninguna pantalla debe repetirla.
 """
 
 # Para desarrollar en tu PC (la app de escritorio de Flet sí alcanza localhost):
-API_BASE_URL = "https://miproyecto.website/api/v1"
+API_BASE_URL = "https://www.miproyecto.website/api/v1/login"
 
 # TODO: antes de entregar, cambia por la URL de la API EN PRODUCCIÓN
 # (la actividad exige consumir la API desplegada, sin barra final):
