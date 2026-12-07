@@ -11,7 +11,7 @@ from services.reservas_service import reservas_service
 from ui.components import (ALERTA, COLOR_ESTADO_RESERVA, ESTADOS_RESERVA,
                            confirmar, elegir_fecha, manejar_error,
                            mostrar_mensaje, poner_error, tiene_error)
-from ui.components import dinero, estilo_tabla
+from ui.components import avisar_cruce, dinero, estilo_tabla
 from validators import (validar_email, validar_fechas, validar_telefono,
                         validar_texto)
 
@@ -317,6 +317,7 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
                                "check_in": entrada, "check_out": salida,
                                "special_requests": pedidos, "status": estado_dd,
                                "departamento_origen": departamento, "ciudad_origen": ciudad}
+                    avisar_cruce(page, ex)   # regla de negocio: habitación ya reservada
                     for clave, campo in destino.items():
                         poner_error(campo, " ".join(ex.errores.get(clave, [])) or None)
                     if not any(k in ex.errores for k in destino):
@@ -411,6 +412,7 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
                 try:
                     await asyncio.to_thread(reservas_service.actualizar, res.id, datos)
                 except ValidacionError as ex:
+                    avisar_cruce(page, ex)   # regla de negocio: habitación ya reservada
                     poner_error(entrada, " ".join(ex.errores.get("check_in", [])) or None)
                     poner_error(salida, " ".join(ex.errores.get("check_out", [])) or None)
                     if not any(k in ex.errores for k in ("check_in", "check_out")):

@@ -208,3 +208,19 @@ def pantalla_auth(page: ft.Page, subtitulo: str, controles: list) -> ft.Control:
         expand=True,
         spacing=16,
     )
+
+
+def avisar_cruce(page: ft.Page, ex) -> bool:
+    """Aviso visual de la regla de negocio: la habitación ya está reservada en esas fechas.
+    Devuelve True si el error 422 era un cruce y se mostró el aviso."""
+    mensajes = [m for m in ex.errores.get("check_in", []) if "no está disponible" in m]
+    if not mensajes:
+        return False
+    page.show_dialog(ft.AlertDialog(
+        modal=True,
+        title=ft.Row([ft.Icon(ft.Icons.EVENT_BUSY, color=ERROR),
+                      ft.Text("Habitación no disponible")], spacing=10),
+        content=ft.Text(mensajes[0] + "\n\nElige otras fechas u otra habitación."),
+        actions=[ft.Button(content="Entendido", on_click=lambda e: page.pop_dialog())],
+    ))
+    return True

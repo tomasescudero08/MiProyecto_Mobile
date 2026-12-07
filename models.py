@@ -114,3 +114,33 @@ class Reserva:
             ciudad_origen=d.get("ciudad_origen") or "",
             created_at=d.get("created_at") or "",
         )
+
+
+@dataclass
+class Conflicto:
+    """Intento rechazado por cruce de fechas (historial de la regla de negocio)."""
+    id: int
+    action: str = "create"          # create | update
+    room_id: int | None = None
+    room_title: str = ""
+    check_in: str = ""
+    check_out: str = ""
+    conflicting_check_in: str = ""
+    conflicting_check_out: str = ""
+    user_name: str = ""
+    created_at: str = ""
+
+    @classmethod
+    def desde_dict(cls, d: dict) -> "Conflicto":
+        return cls(
+            id=d["id"],
+            action=d.get("action") or "create",
+            room_id=d.get("room_id"),
+            room_title=d.get("room_title") or "",
+            check_in=d.get("check_in") or "",
+            check_out=d.get("check_out") or "",
+            conflicting_check_in=d.get("conflicting_check_in") or "",
+            conflicting_check_out=d.get("conflicting_check_out") or "",
+            user_name=d.get("user_name") or "",
+            created_at=d.get("created_at") or "",
+        )
