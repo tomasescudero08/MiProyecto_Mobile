@@ -43,6 +43,24 @@ class ApiClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
+    @staticmethod
+    def _lanzar_error(resp) -> None:
+        """Convierte una respuesta con error en la excepción que corresponde."""
+        try:
+            datos = resp.json()
+        except ValueError:
+            datos = {}
+        mensaje = datos.get("message", "Error del servidor") if isinstance(datos, dict) else "Error del servidor"
+        if resp.status_code == 401:
+            raise NoAutenticadoError("Tu sesión venció. Inicia sesión de nuevo.", 401)
+        if resp.status_code == 403:
+            raise SinPermisoError("No tienes permiso para esta acción.", 403)
+        if resp.status_code == 422:
+            raise ValidacionError(mensaje, datos.get("errors", {}) if isinstance(datos, dict) else {})
+        if resp.status_code >= 500:
+            raise SinConexionError("El servidor no está disponible. Intenta de nuevo.")
+        raise ApiError(mensaje, resp.status_code)
+
     def _request(self, metodo: str, ruta: str, params=None, json=None):
         url = f"{config.API_BASE_URL}/{ruta.lstrip('/')}"
         try:
@@ -55,24 +73,26 @@ class ApiClient:
 
         if resp.status_code == 204:
             return None
-        try:
-            datos = resp.json()
-        except ValueError:
-            datos = {}
-
         if resp.ok:
-            return datos
+            try:
+                return resp.json()
+            except ValueError:
+                return {}
+        self._lanzar_error(resp)
 
-        mensaje = datos.get("message", "Error del servidor") if isinstance(datos, dict) else "Error del servidor"
-        if resp.status_code == 401:
-            raise NoAutenticadoError("Tu sesión venció. Inicia sesión de nuevo.", 401)
-        if resp.status_code == 403:
-            raise SinPermisoError("No tienes permiso para esta acción.", 403)
-        if resp.status_code == 422:
-            raise ValidacionError(mensaje, datos.get("errors", {}))
-        if resp.status_code >= 500:
-            raise SinConexionError("El servidor no está disponible. Intenta de nuevo.")
-        raise ApiError(mensaje, resp.status_code)
+    def descargar(self, ruta: str, params=None) -> bytes:
+        """GET que devuelve el contenido de un archivo (Excel, PDF...). Los errores se tratan igual."""
+        url = f"{config.API_BASE_URL}/{ruta.lstrip('/')}"
+        headers = self._headers()
+        headers.pop("Content-Type", None)
+        try:
+            resp = requests.get(url, headers=headers, params=params,
+                                timeout=max(config.TIMEOUT, 60))   # generar el reporte puede tardar
+        except (requests.ConnectionError, requests.Timeout):
+            raise SinConexionError("No hay conexión con el servidor. Intenta de nuevo.")
+        if resp.ok:
+            return resp.content
+        self._lanzar_error(resp)
 
     def get(self, ruta, params=None):
         return self._request("GET", ruta, params=params)

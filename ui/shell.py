@@ -9,6 +9,7 @@ from ui.screens.categorias_screen import construir_categorias
 from ui.screens.conflictos_screen import construir_conflictos
 from ui.screens.dashboard_screen import construir_dashboard
 from ui.screens.habitaciones_screen import construir_habitaciones
+from ui.screens.reportes_screen import construir_reportes
 from ui.screens.reservas_screen import construir_reservas
 
 # (título, ícono, ícono seleccionado, constructor de la pantalla)
@@ -19,6 +20,7 @@ MENU = [
     ("Habitaciones", ft.Icons.BED_OUTLINED, ft.Icons.BED, construir_habitaciones),
     ("Reservas", ft.Icons.EVENT_NOTE_OUTLINED, ft.Icons.EVENT_NOTE, construir_reservas),
     ("Historial de cruces", ft.Icons.EVENT_BUSY_OUTLINED, ft.Icons.EVENT_BUSY, construir_conflictos),
+    ("Reportes", ft.Icons.ASSESSMENT_OUTLINED, ft.Icons.ASSESSMENT, construir_reportes),
     ("Ajustes", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS, construir_ajustes),
     # Siguientes pasos: regla de negocio, API pública, ...
 ]
