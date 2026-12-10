@@ -2,6 +2,7 @@
 import requests
 
 import config
+from services import cache_local, conexion
 
 
 class ApiError(Exception):
@@ -95,7 +96,29 @@ class ApiClient:
         self._lanzar_error(resp)
 
     def get(self, ruta, params=None):
-        return self._request("GET", ruta, params=params)
+        """GET con copia local: guarda cada respuesta y, sin conexión, devuelve la última guardada."""
+        consulta = cache_local.clave(ruta, params)
+        try:
+            datos = self._request("GET", ruta, params=params)
+        except SinConexionError:
+            conexion.marcar_sin_conexion()
+            guardada = cache_local.leer(consulta)
+            if guardada is None:
+                raise SinConexionError(
+                    "Sin conexión y esta consulta aún no tiene datos guardados.")
+            return guardada[0]
+        cache_local.guardar(consulta, datos)
+        conexion.marcar_en_linea()
+        return datos
+
+    def ping(self) -> None:
+        """Comprueba si hay conexión (sin contar como sincronización). Lanza SinConexionError."""
+        try:
+            self._request("GET", "me")
+        except SinConexionError:
+            conexion.marcar_sin_conexion()
+            raise
+        conexion.marcar_en_linea(sincronizo=False)
 
     def post(self, ruta, json=None):
         return self._request("POST", ruta, json=json)

@@ -4,7 +4,7 @@ import asyncio
 import flet as ft
 
 from models import Usuario
-from services import auth_service, session
+from services import auth_service, conexion, session
 from services.api_client import ApiError, NoAutenticadoError, api
 from services.categorias_service import categorias_service
 from ui.components import mostrar_mensaje
@@ -39,7 +39,11 @@ async def main(page: ft.Page):
         page.update()
 
     async def sesion_vencida() -> None:
-        """401 en cualquier pantalla: borra la sesión y vuelve al login."""
+        """401 en cualquier pantalla: borra la sesión y vuelve al login.
+
+        Se recuerda la pantalla abierta (conexion.estado.pantalla): al iniciar sesión otra vez
+        la app vuelve a ella. La copia local no se borra, solo al cerrar sesión.
+        """
         await session.borrar()
         await ir_login()
         mostrar_mensaje(page, "Tu sesión venció. Inicia sesión de nuevo.", "alerta")
@@ -51,9 +55,11 @@ async def main(page: ft.Page):
             except ApiError:
                 pass
             await session.borrar()
+            conexion.estado.pantalla = 0     # cierre voluntario: la próxima vez empieza en el Dashboard
             await ir_login()
 
-        await montar_app(page, usuario, cerrar_sesion, sesion_vencida, cambiar_tema)
+        await montar_app(page, usuario, cerrar_sesion, sesion_vencida, cambiar_tema,
+                         indice_inicial=conexion.estado.pantalla)
 
     # Si hay sesión guardada y el token sigue siendo válido, entra directo.
     guardada = await session.cargar()

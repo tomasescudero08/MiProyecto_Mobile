@@ -1,8 +1,12 @@
 """Estructura de la app tras iniciar sesión: barra superior, menú lateral y cuerpo."""
+import asyncio
+
 import flet as ft
 
 from models import Usuario
-from ui.components import logo
+from services import conexion
+from services.api_client import ApiError, NoAutenticadoError, api
+from ui.components import ALERTA, EXITO, logo, mostrar_mensaje
 from ui.theme import GRIS_CALIDO, ORO, ORO_OSCURO
 from ui.screens.ajustes_screen import construir_ajustes
 from ui.screens.categorias_screen import construir_categorias
@@ -26,8 +30,12 @@ MENU = [
 ]
 
 
+_vigilancia = 0   # identifica la vigilancia activa: al montar la app de nuevo, la anterior termina
+
+
 async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
-                     al_sesion_vencida, al_cambiar_tema) -> None:
+                     al_sesion_vencida, al_cambiar_tema, indice_inicial: int = 0) -> None:
+    global _vigilancia
     # El cliente solo ve sus propias reservas (lo filtra la API), por eso el nombre cambia.
     menu = [("Mis reservas" if nombre == "Reservas" and not usuario.es_admin else nombre,
              icono, icono_sel, constructor)
@@ -37,7 +45,29 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
     titulo = ft.Text(weight=ft.FontWeight.BOLD, color=ORO, size=16)
     cuerpo = ft.Container(expand=True, padding=16)
 
+    # Indicador de conexión: franja bajo la barra superior, siempre visible.
+    fila_estado = ft.Row(spacing=6)
+    barra_estado = ft.Container(content=fila_estado, padding=ft.Padding(left=16, right=16, top=4, bottom=4))
+    ultimo_texto = {"valor": None}
+
+    def pintar_estado() -> None:
+        sync = conexion.formato(conexion.ultima_sincronizacion())
+        if conexion.estado.en_linea:
+            texto = f"En línea · Última sincronización: {sync}"
+            icono, color_icono, color_texto, fondo = ft.Icons.CLOUD_DONE, EXITO, GRIS_CALIDO, None
+        else:
+            texto = f"Sin conexión · mostrando datos guardados · Última sincronización: {sync}"
+            icono, color_icono, color_texto, fondo = ft.Icons.CLOUD_OFF, ft.Colors.BLACK, ft.Colors.BLACK, ALERTA
+        if texto == ultimo_texto["valor"]:
+            return
+        ultimo_texto["valor"] = texto
+        fila_estado.controls = [ft.Icon(icono, size=14, color=color_icono),
+                                ft.Text(texto, size=11, color=color_texto)]
+        barra_estado.bgcolor = fondo
+        page.update()
+
     async def navegar(indice: int, **extra) -> None:
+        conexion.estado.pantalla = indice   # para volver aquí si la sesión vence
         nombre, _, _, constructor = menu[indice]
         titulo.value = nombre
         if constructor is construir_habitaciones:
@@ -49,6 +79,7 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
         cuerpo.content = control
         page.update()
         await cargar()
+        pintar_estado()
 
     async def reservar_habitacion(habitacion) -> None:
         """Desde una habitación: abre Reservas con el formulario listo."""
@@ -63,8 +94,9 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
     async def abrir_menu(e):
         await page.show_drawer()
 
+    indice = min(max(indice_inicial, 0), len(menu) - 1)
     page.drawer = ft.NavigationDrawer(
-        selected_index=0,
+        selected_index=indice,
         indicator_color=ORO_OSCURO,
         on_change=al_cambiar_destino,
         controls=[
@@ -100,6 +132,31 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
     )
     page.controls.clear()
     page.add(ft.SafeArea(
-        content=ft.Column([ft.Divider(height=1, color=ORO_OSCURO), cuerpo], spacing=0, expand=True),
+        content=ft.Column([ft.Divider(height=1, color=ORO_OSCURO), barra_estado, cuerpo],
+                          spacing=0, expand=True),
         expand=True))
-    await navegar(0)
+    pintar_estado()
+
+    async def vigilar(mi_id: int) -> None:
+        """Cada pocos segundos comprueba la conexión; al recuperarla, actualiza la pantalla."""
+        tick, estaba_en_linea = 0, True
+        while mi_id == _vigilancia and api.token:
+            await asyncio.sleep(3)
+            tick += 1
+            if tick % 3 == 0:        # cada ~9 segundos
+                try:
+                    await asyncio.to_thread(api.ping)
+                except NoAutenticadoError:
+                    await al_sesion_vencida()     # token vencido: pide iniciar sesión de nuevo
+                    return
+                except ApiError:
+                    pass                           # sin conexión: el estado ya quedó marcado
+            pintar_estado()
+            if conexion.estado.en_linea and not estaba_en_linea:
+                mostrar_mensaje(page, "Conexión recuperada. Datos actualizados.", "exito")
+                await navegar(conexion.estado.pantalla)   # vuelve a descargar y guarda la copia
+            estaba_en_linea = conexion.estado.en_linea
+
+    _vigilancia += 1
+    page.run_task(vigilar, _vigilancia)
+    await navegar(indice)

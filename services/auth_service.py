@@ -1,5 +1,6 @@
 """Inicio y cierre de sesión contra la API."""
 from models import Usuario
+from services import cache_local
 from services.api_client import api
 
 
@@ -8,15 +9,18 @@ def iniciar_sesion(email: str, password: str) -> tuple[str, Usuario]:
     datos = api.post("login", json={"email": email, "password": password})
     token = datos["token"]
     api.token = token
-    return token, Usuario.desde_dict(datos["user"])
+    usuario = Usuario.desde_dict(datos["user"])
+    cache_local.preparar_para_usuario(usuario.id)   # descarta la copia de otra persona
+    return token, usuario
 
 
 def cerrar_sesion() -> None:
-    """POST /logout: revoca el token en el servidor."""
+    """POST /logout: revoca el token en el servidor y borra los datos locales."""
     try:
         api.post("logout")
     finally:
         api.token = None
+        cache_local.borrar_todo()
 
 
 def registrar(nombre: str, email: str, password: str, confirmacion: str):
@@ -33,5 +37,7 @@ def registrar(nombre: str, email: str, password: str, confirmacion: str):
     })
     if isinstance(datos, dict) and datos.get("token") and datos.get("user"):
         api.token = datos["token"]
-        return datos["token"], Usuario.desde_dict(datos["user"])
+        usuario = Usuario.desde_dict(datos["user"])
+        cache_local.preparar_para_usuario(usuario.id)
+        return datos["token"], usuario
     return None
