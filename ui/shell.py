@@ -123,12 +123,7 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
         leading=ft.IconButton(icon=ft.Icons.MENU, tooltip="Menú", on_click=abrir_menu),
         title=ft.Row([logo(22), ft.Container(width=1, height=18, bgcolor=ORO_OSCURO), titulo],
                      spacing=12),
-        actions=[
-            ft.IconButton(icon=ft.Icons.BRIGHTNESS_6, tooltip="Cambiar tema",
-                          on_click=al_cambiar_tema),
-            ft.IconButton(icon=ft.Icons.LOGOUT, tooltip="Cerrar sesión",
-                          on_click=al_cerrar_sesion),
-        ],
+        # El cambio de tema y el cierre de sesión viven en la pantalla Ajustes.
     )
     page.controls.clear()
     page.add(ft.SafeArea(
