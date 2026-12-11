@@ -52,7 +52,16 @@ def construir_categorias(page: ft.Page, usuario: Usuario, al_sesion_vencida):
             ], spacing=0)))
         return ft.DataRow(cells=celdas)
 
+    def _ancho_tabla() -> float:
+        """Ancho para que la tabla ocupe toda la pantalla (menos los márgenes).
+
+        El administrador tiene una columna más (Acciones): si no cabe, la tabla se desplaza.
+        """
+        disponible = (page.width or 360) - 56
+        return max(disponible, 460 if es_admin else 0)
+
     def refrescar_tabla() -> None:
+        tabla.width = _ancho_tabla()
         filtro = (buscar.value or "").strip().lower()
         items = [c for c in estado["items"] if filtro in c.name.lower()]
         if estado["col"] == 0:
