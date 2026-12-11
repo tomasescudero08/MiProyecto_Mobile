@@ -1,0 +1,25 @@
+[project]
+name = "hotelpro"
+version = "1.0.0"
+description = "HotelPro: gestión hotelera móvil (consume la API de producción)"
+requires-python = ">=3.10"
+dependencies = [
+  "flet",
+  "flet-charts",
+  "requests",
+]
+
+[tool.flet]
+org = "com.hotelpro"
+product = "HotelPro"
+company = "HotelPro"
+copyright = "Copyright (C) 2026 Tomas Escudero"
+
+[tool.flet.app]
+path = "."
+module = "main"
+exclude = ["datos_locales", "build", ".venv", ".git", ".idea", "__pycache__"]
+
+[tool.flet.android]
+split_per_abi = false
+adaptive_icon_background = "#111111"

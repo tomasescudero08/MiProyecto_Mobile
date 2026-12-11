@@ -6,3 +6,6 @@ __pycache__/
 .env
 datos_locales/
 *.db
+build/
+*.jks
+*.keystore
