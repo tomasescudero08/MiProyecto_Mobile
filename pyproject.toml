@@ -1,6 +1,6 @@
 [project]
 name = "hotelpro"
-version = "1.0.0"
+version = "1.0.1"
 description = "HotelPro: gestión hotelera móvil (consume la API de producción)"
 requires-python = ">=3.10"
 dependencies = [
