@@ -186,7 +186,9 @@ def construir_dashboard(page: ft.Page, usuario: Usuario, al_sesion_vencida):
                         _bloque("Reservas por mes de entrada", _barras(reservas)),
                         _bloque("Reservas por categoría", _circular(reservas, categorias), alto=280),
                     ], wrap=True, spacing=24, run_spacing=24),
-                    _bloque("Tendencia de ingresos confirmados", _linea(reservas), ancho=900),
+                    # Los ingresos del hotel solo le interesan al administrador.
+                    *([_bloque("Tendencia de ingresos confirmados", _linea(reservas), ancho=900)]
+                      if es_admin else []),
                     titulo_seccion("Últimas reservas"),
                     _ultimas(reservas),
                 ]
