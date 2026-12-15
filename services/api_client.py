@@ -31,7 +31,15 @@ class ValidacionError(ApiError):
 
 
 class SinConexionError(ApiError):
-    """Sin internet o servidor caído -> permitir reintentar."""
+    """Sin internet o servidor caído -> permitir reintentar.
+
+    `sin_red` es True solo cuando la petición ni siquiera llegó al servidor (sin internet).
+    Solo en ese caso es seguro guardar la acción y reenviarla después sin riesgo de duplicarla.
+    """
+
+    def __init__(self, mensaje: str, sin_red: bool = False):
+        super().__init__(mensaje)
+        self.sin_red = sin_red
 
 
 class ApiClient:
@@ -62,15 +70,20 @@ class ApiClient:
             raise SinConexionError("El servidor no está disponible. Intenta de nuevo.")
         raise ApiError(mensaje, resp.status_code)
 
-    def _request(self, metodo: str, ruta: str, params=None, json=None):
+    def _request(self, metodo: str, ruta: str, params=None, json=None, clave: str | None = None):
         url = f"{config.API_BASE_URL}/{ruta.lstrip('/')}"
+        headers = self._headers()
+        if clave:   # identifica la acción: el servidor puede usarla para no repetirla
+            headers["Idempotency-Key"] = clave
         try:
             resp = requests.request(
-                metodo, url, headers=self._headers(),
+                metodo, url, headers=headers,
                 params=params, json=json, timeout=config.TIMEOUT,
             )
-        except (requests.ConnectionError, requests.Timeout):
-            raise SinConexionError("No hay conexión con el servidor. Intenta de nuevo.")
+        except requests.ConnectionError:      # incluye no poder conectar: la petición no salió
+            raise SinConexionError("No hay conexión con el servidor. Intenta de nuevo.", sin_red=True)
+        except requests.Timeout:              # el servidor pudo haberla recibido
+            raise SinConexionError("El servidor tardó demasiado en responder. Intenta de nuevo.")
 
         if resp.status_code == 204:
             return None
@@ -119,6 +132,10 @@ class ApiClient:
             conexion.marcar_sin_conexion()
             raise
         conexion.marcar_en_linea(sincronizo=False)
+
+    def enviar(self, metodo: str, ruta: str, json=None, clave: str | None = None):
+        """Envía una acción guardada (cola sin conexión) con su clave de identificación."""
+        return self._request(metodo, ruta, json=json, clave=clave)
 
     def post(self, ruta, json=None):
         return self._request("POST", ruta, json=json)

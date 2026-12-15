@@ -4,10 +4,10 @@ import asyncio
 import flet as ft
 
 from models import Usuario
-from services import auth_service, conexion, session
+from services import auth_service, cola_offline, conexion, session
 from services.api_client import ApiError, NoAutenticadoError, api
 from services.categorias_service import categorias_service
-from ui.components import mostrar_mensaje
+from ui.components import confirmar, mostrar_mensaje
 from ui.screens.login_screen import construir_login
 from ui.screens.register_screen import construir_registro
 from ui.shell import montar_app
@@ -49,7 +49,7 @@ async def main(page: ft.Page):
         mostrar_mensaje(page, "Tu sesión venció. Inicia sesión de nuevo.", "alerta")
 
     async def ir_app(usuario: Usuario) -> None:
-        async def cerrar_sesion(e=None):
+        async def salir():
             try:   # revoca el token en el servidor; si falla igual se cierra localmente
                 await asyncio.to_thread(auth_service.cerrar_sesion)
             except ApiError:
@@ -57,6 +57,22 @@ async def main(page: ft.Page):
             await session.borrar()
             conexion.estado.pantalla = 0     # cierre voluntario: la próxima vez empieza en el Dashboard
             await ir_login()
+
+        async def cerrar_sesion(e=None):
+            if cola_offline.contar()[0]:     # antes de salir intenta enviar lo guardado sin conexión
+                try:
+                    await asyncio.to_thread(cola_offline.sincronizar)
+                except ApiError:
+                    pass
+            por_enviar, con_error = cola_offline.contar()
+            if por_enviar or con_error:      # cerrar sesión borra los datos locales
+                n = por_enviar + con_error
+                confirmar(page, "Acciones sin enviar",
+                          f"Tienes {n} acción{'es' if n > 1 else ''} guardada{'s' if n > 1 else ''} "
+                          "que no se enviaron. Si cierras sesión se perderán. "
+                          "¿Cerrar sesión de todos modos?", salir)
+                return
+            await salir()
 
         await montar_app(page, usuario, cerrar_sesion, sesion_vencida, cambiar_tema,
                          indice_inicial=conexion.estado.pantalla)

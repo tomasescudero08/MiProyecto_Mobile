@@ -1,14 +1,16 @@
 """Reservas (historial): filtros enviados a la API, orden, paginación y CRUD para el admin."""
 import asyncio
+from dataclasses import replace
 from datetime import date
 
 import flet as ft
 
 from models import Reserva, Usuario
-from services.api_client import ValidacionError
+from services import cola_offline, conexion
+from services.api_client import SinConexionError, ValidacionError
 from services.habitaciones_service import habitaciones_service
 from services.reservas_service import reservas_service
-from ui.components import (ALERTA, COLOR_ESTADO_RESERVA, ESTADOS_RESERVA,
+from ui.components import (ALERTA, COLOR_ESTADO_RESERVA, ERROR, ESTADOS_RESERVA,
                            confirmar, elegir_fecha, manejar_error,
                            mostrar_mensaje, poner_error, tiene_error)
 from ui.components import avisar_cruce, dinero, estilo_tabla
@@ -18,6 +20,30 @@ from validators import (validar_email, validar_fechas, validar_telefono,
 
 def _dinero(valor: float) -> str:
     return dinero(valor)
+
+
+# Estados que solo existen en el dispositivo (acciones guardadas sin conexión).
+ETIQUETAS_LOCALES = {"por_enviar": "Por enviar", "con_error": "Con error",
+                     "cancel_pendiente": "Cancelación por enviar"}
+COLORES_LOCALES = {"por_enviar": ALERTA, "con_error": ERROR, "cancel_pendiente": ALERTA}
+
+
+def _reserva_pendiente(p, habitaciones) -> Reserva:
+    """Fila provisional para una reserva guardada sin conexión (id negativo = aún no existe en el servidor)."""
+    d = p.cuerpo or {}
+    hab = next((h for h in habitaciones if h.id == d.get("room_id")), None)
+    try:
+        noches = (date.fromisoformat(d["check_out"]) - date.fromisoformat(d["check_in"])).days
+    except (KeyError, ValueError):
+        noches = 0
+    return Reserva(
+        id=-p.id, room_id=d.get("room_id"), room=hab,
+        customer_name=d.get("customer_name") or "", customer_email=d.get("customer_email") or "",
+        customer_phone=d.get("customer_phone") or "",
+        check_in=d.get("check_in") or "", check_out=d.get("check_out") or "",
+        total_price=max(noches, 0) * (hab.price_per_night if hab else 0),   # estimado
+        status="con_error" if p.con_error else "por_enviar",
+        special_requests=d.get("special_requests") or "")
 
 
 def _parametros(estado: dict) -> dict:
@@ -34,7 +60,7 @@ def _parametros(estado: dict) -> dict:
 def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
                        habitacion_inicial=None):
     es_admin = usuario.es_admin
-    estado = {"pagina": 1, "meta": {}, "items": [], "habitaciones": [],
+    estado = {"pagina": 1, "meta": {}, "items": [], "habitaciones": [], "pend": {},
               "col": 1, "asc": False, "estado": "todos", "desde": None, "hasta": None,
               "texto": ""}
 
@@ -72,17 +98,27 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
 
     # ---------- tabla ----------
     def _fila(r: Reserva) -> ft.DataRow:
-        color = COLOR_ESTADO_RESERVA.get(r.status, ALERTA)
+        color = COLORES_LOCALES.get(r.status) or COLOR_ESTADO_RESERVA.get(r.status, ALERTA)
         celdas = [
             ft.DataCell(ft.Text(r.customer_name)),
             ft.DataCell(ft.Text(r.check_in)),
             ft.DataCell(ft.Text(r.check_out)),
             ft.DataCell(ft.Text(r.room.title if r.room else "—")),
             ft.DataCell(ft.Text(_dinero(r.total_price))),
-            ft.DataCell(ft.Text(ESTADOS_RESERVA.get(r.status, r.status), color=color,
-                                weight=ft.FontWeight.BOLD)),
+            ft.DataCell(ft.Text(ETIQUETAS_LOCALES.get(r.status) or ESTADOS_RESERVA.get(r.status, r.status),
+                                color=color, weight=ft.FontWeight.BOLD)),
         ]
-        if es_admin:
+        if r.id < 0:
+            # Reserva guardada sin conexión: aún no existe en el servidor.
+            p = estado["pend"][r.id]
+            botones = []
+            if p.con_error:
+                botones.append(ft.IconButton(icon=ft.Icons.INFO_OUTLINE, tooltip="Ver motivo",
+                                             icon_color=ERROR, on_click=lambda e, x=p: ver_motivo(x)))
+            botones.append(ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, tooltip="Descartar",
+                                         on_click=lambda e, x=p: pedir_descartar(x)))
+            celdas.append(ft.DataCell(ft.Row(botones, spacing=0)))
+        elif es_admin:
             celdas.append(ft.DataCell(ft.Row([
                 ft.IconButton(icon=ft.Icons.EDIT, tooltip="Editar",
                               on_click=lambda e, x=r: abrir_formulario(x)),
@@ -92,7 +128,8 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
             ], spacing=0)))
         else:
             # El cliente puede reprogramar o cancelar sus reservas vigentes.
-            vigente = r.status != "cancelled" and r.check_out[:10] >= date.today().isoformat()
+            vigente = (r.status not in ("cancelled", "cancel_pendiente")
+                       and r.check_out[:10] >= date.today().isoformat())
             botones = []
             if vigente:
                 botones = [
@@ -113,11 +150,21 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
             3: lambda r: (r.room.title if r.room else "").lower(),
             4: lambda r: r.total_price,
         }
-        items = sorted(estado["items"], key=claves.get(estado["col"], claves[1]),
+        # Acciones guardadas sin conexión: se muestran junto a los datos del servidor.
+        guardadas = cola_offline.listar()
+        estado["pend"] = {-p.id: p for p in guardadas if p.tipo == cola_offline.CREAR_RESERVA}
+        cancelando = {p.objetivo for p in guardadas if p.tipo == cola_offline.CANCELAR_RESERVA}
+        reales = [replace(r, status="cancel_pendiente") if r.id in cancelando else r
+                  for r in estado["items"]]
+        items = sorted(reales, key=claves.get(estado["col"], claves[1]),
                        reverse=not estado["asc"])
+        sin_filtros = not (estado["texto"] or estado["desde"] or estado["hasta"]) \
+            and estado["estado"] in ("todos", "pending")
+        nuevas = ([_reserva_pendiente(p, estado["habitaciones"]) for p in estado["pend"].values()]
+                  if estado["pagina"] == 1 and sin_filtros else [])
         tabla.sort_column_index = estado["col"]
         tabla.sort_ascending = estado["asc"]
-        tabla.rows = [_fila(r) for r in items]
+        tabla.rows = [_fila(r) for r in nuevas + items]
         vacio.value = ("No hay reservas con esos filtros." if es_admin or any(
             [estado["texto"], estado["desde"], estado["hasta"], estado["estado"] != "todos"])
             else "Aún no tienes reservas. Pulsa «Reservar» para crear la primera.")
@@ -324,6 +371,12 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
                         mostrar_mensaje(page, ex.mensaje, "error")
                     page.update()
                     return
+                except SinConexionError as ex:
+                    if res is None and ex.sin_red:      # sin internet: se guarda y se envía luego
+                        guardar_sin_conexion(datos)
+                        return
+                    await manejar_error(page, ex, al_sesion_vencida)
+                    return
                 except Exception as ex:
                     await manejar_error(page, ex, al_sesion_vencida)
                     return
@@ -352,6 +405,32 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
             ],
         ))
 
+    # ---------- acciones guardadas sin conexión ----------
+    def guardar_sin_conexion(datos: dict) -> None:
+        conexion.marcar_sin_conexion()
+        if cola_offline.encolar_reserva(datos) is None:
+            mostrar_mensaje(page, "Sin conexión y no se pudo guardar la reserva en el dispositivo.", "error")
+            return
+        page.pop_dialog()
+        mostrar_mensaje(page, "Sin conexión: la reserva quedó guardada y se enviará sola al volver la red. "
+                              "Si las fechas ya no están libres, te avisaremos.", "alerta")
+        refrescar_tabla()
+
+    def ver_motivo(p) -> None:
+        page.show_dialog(ft.AlertDialog(
+            title=ft.Text("No se pudo enviar"),
+            content=ft.Text(f"{p.resumen}\n\n{p.error or 'El servidor la rechazó.'}"),
+            actions=[ft.TextButton("Cerrar", on_click=lambda e: page.pop_dialog())]))
+
+    def pedir_descartar(p) -> None:
+        async def descartar():
+            cola_offline.descartar(p.id)
+            refrescar_tabla()
+            mostrar_mensaje(page, "Reserva descartada.", "info")
+
+        confirmar(page, "Descartar reserva",
+                  "Esta reserva todavía no se envió al servidor. ¿Descartarla?", descartar)
+
     # ---------- eliminar ----------
     def pedir_eliminar(res: Reserva) -> None:
         async def eliminar():
@@ -372,6 +451,19 @@ def construir_reservas(page: ft.Page, usuario: Usuario, al_sesion_vencida,
             try:
                 await asyncio.to_thread(reservas_service.actualizar, res.id,
                                         {"status": "cancelled"})
+            except SinConexionError as ex:
+                if ex.sin_red:                          # sin internet: se guarda y se envía luego
+                    conexion.marcar_sin_conexion()
+                    if cola_offline.encolar_cancelacion(
+                            res.id, f"{res.check_in[:10]} al {res.check_out[:10]}") is None:
+                        mostrar_mensaje(page, "Sin conexión y no se pudo guardar la cancelación.", "error")
+                    else:
+                        mostrar_mensaje(page, "Sin conexión: la cancelación quedó guardada y se "
+                                              "enviará sola al volver la red.", "alerta")
+                        refrescar_tabla()
+                    return
+                await manejar_error(page, ex, al_sesion_vencida)
+                return
             except Exception as ex:
                 await manejar_error(page, ex, al_sesion_vencida)
                 return

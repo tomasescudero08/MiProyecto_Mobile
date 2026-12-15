@@ -4,7 +4,7 @@ import asyncio
 import flet as ft
 
 from models import Usuario
-from services import conexion
+from services import cola_offline, conexion
 from services.api_client import ApiError, NoAutenticadoError, api
 from ui.components import ALERTA, EXITO, logo, mostrar_mensaje
 from ui.theme import GRIS_CALIDO, ORO, ORO_OSCURO
@@ -52,17 +52,20 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
 
     def pintar_estado() -> None:
         sync = conexion.formato(conexion.ultima_sincronizacion())
+        por_enviar, con_error = cola_offline.contar()
+        extra = (f" · {por_enviar} por enviar" if por_enviar else "") \
+            + (f" · {con_error} con error" if con_error else "")
         if conexion.estado.en_linea:
-            texto = f"En línea · Última sincronización: {sync}"
+            texto = f"En línea · Última sincronización: {sync}{extra}"
             icono, color_icono, color_texto, fondo = ft.Icons.CLOUD_DONE, EXITO, GRIS_CALIDO, None
         else:
-            texto = f"Sin conexión · mostrando datos guardados · Última sincronización: {sync}"
+            texto = f"Sin conexión · mostrando datos guardados · Última sincronización: {sync}{extra}"
             icono, color_icono, color_texto, fondo = ft.Icons.CLOUD_OFF, ft.Colors.BLACK, ft.Colors.BLACK, ALERTA
         if texto == ultimo_texto["valor"]:
             return
         ultimo_texto["valor"] = texto
         fila_estado.controls = [ft.Icon(icono, size=14, color=color_icono),
-                                ft.Text(texto, size=11, color=color_texto)]
+                                ft.Text(texto, size=11, color=color_texto, expand=True)]
         barra_estado.bgcolor = fondo
         page.update()
 
@@ -132,12 +135,27 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
         expand=True))
     pintar_estado()
 
+    def aviso_envio(r) -> tuple[str, str] | None:
+        """Mensaje para el usuario tras enviar las acciones guardadas sin conexión."""
+        partes = []
+        if r.enviadas:
+            partes.append("Se envió 1 acción guardada." if r.enviadas == 1
+                          else f"Se enviaron {r.enviadas} acciones guardadas.")
+        if r.fallidas:
+            resumen, motivo = r.fallidas[0]
+            mas = f" (y {len(r.fallidas) - 1} más)" if len(r.fallidas) > 1 else ""
+            partes.append(f"No se pudo enviar: {resumen}. {motivo}{mas}")
+        if not partes:
+            return None
+        return " ".join(partes), ("error" if r.fallidas else "exito")
+
     async def vigilar(mi_id: int) -> None:
-        """Cada pocos segundos comprueba la conexión; al recuperarla, actualiza la pantalla."""
+        """Cada pocos segundos comprueba la conexión; al recuperarla envía lo guardado y actualiza."""
         tick, estaba_en_linea = 0, True
         while mi_id == _vigilancia and api.token:
             await asyncio.sleep(3)
             tick += 1
+            aviso, refrescar = None, False
             if tick % 3 == 0:        # cada ~9 segundos
                 try:
                     await asyncio.to_thread(api.ping)
@@ -146,11 +164,26 @@ async def montar_app(page: ft.Page, usuario: Usuario, al_cerrar_sesion,
                     return
                 except ApiError:
                     pass                           # sin conexión: el estado ya quedó marcado
+                if conexion.estado.en_linea and cola_offline.contar()[0]:
+                    try:   # hay acciones guardadas sin conexión: se envían en orden
+                        envio = await asyncio.to_thread(cola_offline.sincronizar)
+                    except NoAutenticadoError:
+                        await al_sesion_vencida()  # la cola se conserva hasta volver a entrar
+                        return
+                    except ApiError:
+                        envio = None
+                    if envio:
+                        aviso = aviso_envio(envio)
+                        refrescar = bool(envio.enviadas or envio.fallidas)
             pintar_estado()
             if conexion.estado.en_linea and not estaba_en_linea:
-                mostrar_mensaje(page, "Conexión recuperada. Datos actualizados.", "exito")
-                await navegar(conexion.estado.pantalla)   # vuelve a descargar y guarda la copia
+                aviso = aviso or ("Conexión recuperada. Datos actualizados.", "exito")
+                refrescar = True
             estaba_en_linea = conexion.estado.en_linea
+            if aviso:
+                mostrar_mensaje(page, *aviso)
+            if refrescar:
+                await navegar(conexion.estado.pantalla)   # vuelve a descargar y guarda la copia
 
     _vigilancia += 1
     page.run_task(vigilar, _vigilancia)
